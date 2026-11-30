@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ceniza y Hambre (OpenAI)</title>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#07050c;--tx:#cfc6b0;--ac:#d9a93e;--rd:#c8483c;--dim:#6f6678}
+html,body{height:100%}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--tx);font:24px/1.25 "VT323","Courier New",monospace;display:flex;justify-content:center}
+#app{width:100%;max-width:860px;display:flex;flex-direction:column;height:100%;padding:8px}
+#scr{position:relative;flex:0 0 auto;overflow:hidden;background:#000;border:2px solid #241d30}
+canvas{width:100%;display:block;image-rendering:pixelated;aspect-ratio:16/9}
+#scr::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.75)),repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px)}
+#hud{position:absolute;left:8px;top:6px;font-size:18px;z-index:2;text-shadow:1px 1px #000;pointer-events:none}
+.b{display:flex;align-items:center;gap:6px;height:16px}.b u{display:block;width:90px;height:7px;background:#000a;border:1px solid #000;text-decoration:none}.b s{display:block;height:100%}
+#bi{position:absolute;right:8px;top:4px;z-index:3}
+#ov{position:absolute;inset:0;z-index:4;background:#07050cee;padding:14px 18px;overflow:auto}
+#tt{position:absolute;inset:0;z-index:5;background:radial-gradient(#150f20,#07050c);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:16px}
+#tt h1{font:22px "Press Start 2P",monospace;color:var(--ac);margin:0;letter-spacing:3px;animation:fl 3s infinite;line-height:1.6}
+@keyframes fl{0%,100%{opacity:1}48%{opacity:.7}50%{opacity:1}52%{opacity:.5}}
+button{all:unset;cursor:pointer;color:var(--ac);font:inherit;padding:1px 0}
+button:hover,button:focus-visible{color:#fff;text-shadow:0 0 8px var(--ac)}
+#txt{flex:1;overflow:auto;padding:12px 6px}
+#ev{color:var(--rd);font-size:21px;min-height:22px}
+#tx{font-size:25px;min-height:70px;cursor:default}
+#ch{margin-top:10px;display:flex;flex-direction:column;gap:3px}
+#ch button::before{content:attr(data-n) ". ";color:var(--dim)}
+#ch button:hover::before{content:"▸ " attr(data-n) ". ";color:var(--ac)}
+#ch i{font-style:normal;color:var(--dim);font-size:18px;text-transform:uppercase;margin-right:8px}
+h2{font:14px "Press Start 2P",monospace;color:var(--ac);margin:0 0 12px}
+.sh{animation:sh .25s}@keyframes sh{20%{transform:translate(-5px,2px)}40%{transform:translate(5px,-2px)}60%{transform:translate(-3px,1px)}}
+#fl{position:absolute;inset:0;background:#c00;opacity:0;pointer-events:none;z-index:2;transition:opacity .4s}
+</style></head><body><div id="app">
+<div id="scr"><canvas id="c" width="320" height="180"></canvas><div id="fl"></div>
+<div id="hud"></div><button id="bi" hidden>Inventario [I]</button><div id="ov" hidden></div>
+<div id="tt"><h1>CENIZA<br>Y HAMBRE</h1><div style="color:var(--dim)">Nada sale bien la primera vez.</div><div id="pv" style="display:flex;flex-direction:column;gap:6px"><button data-p="groq">Groq (gratis)</button><button data-p="gemini">Gemini (gratis)</button><button data-p="openai">OpenAI (de pago)</button></div><button id="rst" style="color:#6f6678;font-size:18px">Borrar claves guardadas</button></div></div>
+<div id="txt"><div id="ev"></div><div id="tx"></div><div id="ch"></div></div>
+</div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),x=cv.getContext('2d');
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const r=(a,b,w,h,c)=>{x.fillStyle=c;x.fillRect(a|0,b|0,w|0,h|0)};
+const hx=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
+const mix=(a,b,t)=>{const A=hx(a),B=hx(b);return`rgb(${A.map((v,i)=>v+(B[i]-v)*t|0)})`};
+const ENV={forest:['#0d1b2e','#2f5b57','#15302a','#1b4030','#1d3020'],swamp:['#1a2a2e','#4a6a55','#1f3a30','#2a4a35','#1f2d1e'],village:['#141c3a','#6a5a7a','#1f2338','#2b2b44','#3a3326'],mountain:['#101a30','#5b6b8c','#2c3550','#3a4560','#4a4a52']};
+const INT={castle:['#34344a','#1d1d2a'],crypt:['#2a2535','#17131e'],cave:['#3a2e26','#1e1712'],dungeon:['#2e2b36','#1a1820']};
+const SP={
+skeleton:["...bbbbb....","..baaaaab...","..bakeakeb..","..baaaaaab..","...bbkkbb...","....bbbb....","..bbaaaabb..",".bb.baab.bb.","bb..bbbb..bb","b...baab...b","....b..b....","...bb..bb..."],
+wolf:["..b.........",".bab........","baaabbbbbbb.","baeabaaaaaab","bkkabaaaaaab",".bbabaaaaab.","..babaaaaabb","..bbbbbbbbb.","..bab..bab..","..bab..bab..",".bbab.bbab..",".cc.c.cc.c.."],
+knight:["....ccc.....","...abbbb....","...bkeekb...","...bbbbbb...","....bbbb....","..bbaaaabb..",".bbbaaaabbb.",".bb.baab.bb.",".bb.bbbb.bb.","....b..b....","....b..b....","...cc..cc..."],
+ghoul:["....aaaa....","...aaaaaa...","...aekaek...","...aaaaaa...","....akka....","...bbbbbb...","..abbbbbba..",".aabbbbbbaa.","aa.bbbbbb.aa","a..bb..bb..a","...bb..bb...","...cc..cc..."],
+spider:["............","a..........a","a..a....a..a",".a.bbbbbb.a.","..bbbbbbbb..","aabbebbebbaa","..bbbbbbbb..",".a.bbbbbb.a.","a..cbbbbc..a","a...cbbc...a","a....cc....a","............"],
+bat:["............","b..........b","bb...bb...bb","bab..bbb.bab","babbbbbbbbab","bababeebabab",".baaabbbaab.","..bbabbabb..","...b.bb.b...","....b..b....","............","............"],
+ogre:["...cccccc...","..baaaaaab..","..baeaaeab..","..baaaaaab..","..bakkkkab..",".bbbaaaabbb.","bbabbbbbbabb","bbabbbbbbabb","bb.bbbbbb.bb","...bb..bb...","...bb..bb...","..ccc..ccc.."]};
+SP.bandit=SP.knight;
+const FP={skeleton:{a:'#e8e4d0',b:'#b5b09a'},wolf:{a:'#8a8a96',b:'#5a5a66',c:'#2e2e38'},knight:{a:'#c5ccd8',b:'#8890a0',c:'#a02828'},ghoul:{a:'#9ab88a',b:'#6a8a5c',c:'#3b4a35'},spider:{a:'#4a3a50',b:'#2a2030',c:'#140e18'},bat:{a:'#6a4a7a',b:'#3a2a48',c:'#221830'},ogre:{a:'#a8955a',b:'#7a6a3c',c:'#3f3622'},bandit:{a:'#b0845a',b:'#6a4a30',c:'#3a2a1a'}};
+FP.skeleton.c='#7a7664';
+const PL=["...cccc...","..cbbbbc..","..cbbbbc..","...cbbc...","..cbbbbc..",".cbbbabbc.",".cbbbbbbc.",".cbbbbbbc.",".cbbbbbbc.","..cbbbbc..","..cbbbbc..","..cb..bc..","..cb..bc..","..cc..cc.."];
+const PP={a:'#d9a93e',b:'#4a3f66',c:'#2a2440'};
+function spr(m,p,ox,oy,s,fl){const h=m.length,w=m[0].length,e=(i,j)=>i<0||j<0||i>=w||j>=h||m[j][i]==='.';
+ x.fillStyle='#07050c';
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++)if(!e(i,j))[[1,0],[-1,0],[0,1],[0,-1]].forEach(([a,b])=>{if(e(i+a,j+b))x.fillRect(ox+(i+a)*s,oy+(j+b)*s,s,s)});
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const c=m[j][i];if(c==='.')continue;x.fillStyle=fl?'#fff':c==='e'?'#ff3a2a':c==='k'?'#0a0810':p[c];x.fillRect(ox+i*s,oy+j*s,s,s)}}
+const PR={
+tree:(a,g)=>{r(a+4,g-22,4,22,'#2a1d12');r(a+5,g-22,1,22,'#3d2b1a');r(a-5,g-34,22,16,'#163a22');r(a-2,g-44,16,12,'#1d4a2b');r(a+1,g-50,10,8,'#25583a')},
+torch:(a,g,t)=>{r(a,g-26,2,26,'#4a2f18');r(a-1,g-26,4,3,'#2a1d12');r(a-1,g-33-(t%2),4,7,t%2?'#ffb030':'#ff7a20');r(a,g-31,2,4,'#ffe080')},
+skull:(a,g)=>{r(a,g-7,7,7,'#d8d4c0');r(a+1,g-5,2,2,'#111');r(a+4,g-5,2,2,'#111');r(a+2,g-1,3,1,'#9a9680')},
+chest:(a,g)=>{r(a,g-10,16,10,'#5a3818');r(a,g-10,16,3,'#7a4a22');r(a,g-6,16,1,'#2a1a0a');r(a+7,g-8,2,4,'#e8c040')},
+tomb:(a,g)=>{r(a,g-16,12,16,'#6a6a74');r(a+2,g-18,8,2,'#6a6a74');r(a+1,g-16,2,16,'#85858f');r(a+5,g-12,2,8,'#3a3a44');r(a+3,g-10,6,2,'#3a3a44')},
+fire:(a,g,t)=>{r(a-2,g-3,12,3,'#3a2a1a');r(a,g-9-(t%2)*2,8,7,'#ff6a20');r(a+1,g-13-(t%2)*2,6,8,'#ff9a30');r(a+3,g-12,2,6,'#ffe080')},
+door:(a,g)=>{r(a-2,g-32,24,32,'#0a0810');r(a,g-30,20,30,'#2a1a10');r(a+2,g-32,16,2,'#0a0810');r(a+9,g-30,2,30,'#1a0f08');r(a+14,g-14,2,2,'#d9a93e')},
+altar:(a,g)=>{r(a,g-10,20,10,'#4a4a56');r(a-2,g-13,24,4,'#62626e');r(a+8,g-21,4,8,'#d8c070');r(a+8,g-24,4,3,'#ff9a30')}};
+let G,S,T=0,seed=1,fx={ff:0},P=[];
+const srnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+for(let i=0;i<36;i++)P.push({x:Math.random()*320,y:Math.random()*180,v:Math.random()});
+const gy=130;
+function draw(){
+ const sc=S||{env:'dungeon',time:'night',props:['fire','torch'],foe:null,sig:2},it=INT[sc.env],night=sc.time!=='day';T++;seed=(sc.sig||7)+1;
+ x.save();if(fx.sh>0){x.translate(rnd(-3,3),rnd(-2,2));fx.sh--}
+ const L=[];
+ if(it){r(0,0,320,gy,it[1]);
+  for(let y=0;y<gy;y+=8)for(let a=(y/8%2)*8-8;a<320;a+=16){r(a+1,y+1,14,6,mix(it[0],'#000',srnd()*.3));r(a+1,y+1,14,1,mix(it[0],'#fff',.08))}
+  if(sc.env==='cave')for(let a=0;a<320;a+=12){const h=8+srnd()*34;for(let k=0;k<h;k+=3)r(a+k/6,k,10-k/4,3,'#1a1310')}
+  else{[18,288].forEach(a=>{r(a,0,22,gy,mix(it[0],'#fff',.12));r(a,0,3,gy,'#fff2');r(a+19,0,3,gy,'#0006')});r(140,24,40,70,'#0a0f22');r(144,18,32,8,'#0a0f22');r(150,30,20,60,'#16224a');
+   x.fillStyle='rgba(150,170,255,.07)';x.beginPath();x.moveTo(146,30);x.lineTo(174,30);x.lineTo(230,gy);x.lineTo(110,gy);x.fill()}
+ }else{
+  const a=ENV[sc.env]||ENV.forest,dy=night?0:.5;
+  for(let y=0;y<gy;y+=4)r(0,y,320,4,mix(mix(a[0],'#9bc4e8',dy),mix(a[1],'#d8e4f0',dy),y/gy));
+  if(night){for(let i=0;i<50;i++){const sx=srnd()*320,sy=srnd()*70;r(sx,sy,1,1,(T+i)%17?'#fff':'#789')}r(250,16,18,18,'#e8ecf5');r(255,14,8,2,'#e8ecf5');r(252,20,4,4,'#c4cadd');x.fillStyle='rgba(180,200,255,.08)';x.beginPath();x.arc(259,25,40,0,7);x.fill()}
+  else{r(40,16,16,16,'#fff2a8');x.fillStyle='rgba(255,240,150,.15)';x.beginPath();x.arc(48,24,36,0,7);x.fill()}
+  const off=srnd()*90,ph=srnd()*6;
+  for(let px=0;px<320;px+=2){const h=sc.env==='mountain'?80-Math.abs(((px+off)%110)-55)*1.3:42+Math.sin(px*.03+ph)*14+Math.sin(px*.11)*4;r(px,gy-h,2,h,a[2])}
+  if(sc.env==='village')for(let k=0;k<7;k++){const hx0=20+k*46+srnd()*10,w=26+srnd()*8,h=24+srnd()*14;r(hx0,gy-h,w,h,a[3]);for(let j=0;j<10;j++)r(hx0-2+j*(w+4)/10,gy-h-j*1.4,3,2,'#14122a');r(hx0+6,gy-h+8,5,6,(T+k)%23?'#ffcf5a':'#b08a30')}
+  else if(sc.env==='mountain')for(let px=0;px<320;px+=2)r(px,gy-26-Math.abs(((px*1.3+off)%70)-35)*.6,2,40,a[3]);
+  else for(let k=0;k<20;k++){const px=k*17+srnd()*8,h=34+srnd()*22;
+   if(sc.env==='swamp'){r(px,gy-h,3,h,a[3]);r(px-6,gy-h+8,7,2,a[3]);r(px+3,gy-h+16,8,2,a[3])}
+   else{r(px+h/6,gy-8,3,8,a[3]);for(let i=0;i<4;i++)r(px+h/4-(h/2-i*5)/2,gy-10-i*h*.2,h/2-i*5,h*.2,a[3])}}
+  if(sc.env==='swamp'){r(0,gy-6,320,8,'#243f3f');for(let i=0;i<30;i++)r(srnd()*320,gy-5+(srnd()*5|0),8,1,'#5a8a7a')}
+ }
+ const gc=it?it[1]:ENV[sc.env][4];
+ r(0,gy,320,50,mix(gc,'#000',.15));r(0,gy,320,2,mix(gc,'#fff',.2));
+ for(let i=0;i<150;i++)r(srnd()*320,gy+3+srnd()*47,3,1,mix(gc,'#000',.45));
+ if(it)for(let k=0;k<6;k++)r(0,gy+4+k*k*1.6+k*2,320,1,'#0004');
+ for(let k=0;k<3;k++){x.globalAlpha=.1;for(let px=0;px<320;px+=6)r(px,gy-10+k*7+Math.sin((px+T*(k+1))*.04)*3,8,5,'#cfe0ef');x.globalAlpha=1}
+ (sc.props||[]).slice(0,5).forEach((p,i)=>{const f=PR[p];if(!f)return;const px=24+((i*83+(sc.sig||0)*7)%250),py=gy+4+(i%2)*8;x.save();x.translate(px,py);x.scale(2,2);f(0,0,T>>2);x.restore();if(p==='torch'||p==='fire')L.push([px+4,py-(p==='fire'?18:60)])});
+ const fs=SP[sc.foe],b=(T>>3)%2;
+ r(205,gy-1,64,6,'#0007');
+ if(fs)spr(fs,FP[sc.foe],212,gy-60+b*2+4,5,fx.ff>0);
+ spr(PL,PP,44,gy-54+4,3);r(80,gy-26,3,22,'#cfd4de');r(78,gy-8,7,2,'#d9a93e');r(79,gy-6,5,3,'#4a2f18');
+ if(fx.ff>0)fx.ff--;
+ if(night||it){x.fillStyle='rgba(4,4,22,.38)';x.fillRect(0,0,320,180)}
+ x.globalCompositeOperation='lighter';
+ L.forEach(([lx,ly])=>{const rr=70+Math.random()*8,g=x.createRadialGradient(lx,ly,2,lx,ly,rr);g.addColorStop(0,'rgba(255,150,50,.38)');g.addColorStop(1,'rgba(255,100,20,0)');x.fillStyle=g;x.fillRect(lx-rr,ly-rr,rr*2,rr*2)});
+ x.globalCompositeOperation='source-over';
+ const em=(sc.props||[]).includes('fire');
+ P.forEach(q=>{q.y+=em?-.6-q.v*.6:.15;q.x+=Math.sin((T+q.v*50)*.1)*.4;if(q.y<0)q.y=180;if(q.y>180)q.y=0;x.globalAlpha=.7;r(q.x,q.y,1,1,em?'#ff9a30':'#aab3c4');x.globalAlpha=1});
+ x.restore();
+}
+setInterval(draw,85);
+const SYS=`Eres el narrador de un juego de decisiones medieval, crudo y oscuro, al estilo Fear & Hunger. Escribe en español. Todo es impredecible: eventos raros, trampas, criaturas, encuentros extraños, pero coherentes con lo narrado antes. Nada sale bien a la primera. Responde SOLO con JSON valido, sin texto extra ni backticks:
+{"story":"2-3 frases que narran el resultado de la ultima accion y la nueva situacion","scene":{"env":"forest|swamp|village|mountain|castle|crypt|cave|dungeon","time":"day|night","props":["hasta 4 de: tree,torch,skull,chest,tomb,fire,door,altar"],"foe":"skeleton|wolf|knight|ghoul|spider|bat|ogre|bandit|null"},"enemy":{"name":"","hp":8-30,"atk":2-6}|null,"choices":[{"label":"accion corta","type":"melee|ranged|magic|sneak|talk|explore|flee|use"}],"loot":{"name":"","kind":"melee|ranged|magic|food|heal|ammo|mana","power":1-8}|null}
+Reglas: 3 o 4 opciones. La escena (env, props, foe) debe reflejar EXACTAMENTE lo que cuentas: si hay enemigo, foe coincide con el. Si hay enemigo vivo, enemy lo describe y foe no es null. Si no hay enemigo, enemy y foe son null. Las opciones deben incluir variedad de tipos (melee, distancia, magia, sigilo, etc). loot solo ocasionalmente (armas variadas: espadas, lanzas, arcos, ballestas, varas, grimorios, comida, pociones). Nunca decidas si una accion tiene exito: el resultado te lo da el sistema.`;
+const BASE={melee:55,ranged:55,magic:50,sneak:40,talk:35,explore:40,flee:45,use:100};
+const KL={melee:'cuerpo a cuerpo',ranged:'distancia',magic:'magia',sneak:'sigilo',talk:'hablar',explore:'explorar',flee:'huir',use:'usar objeto'};
+const W0=[{name:'Espada oxidada',kind:'melee',power:4},{name:'Hacha de leñador',kind:'melee',power:5},{name:'Maza de hierro',kind:'melee',power:5},{name:'Arco corto',kind:'ranged',power:4},{name:'Honda',kind:'ranged',power:3},{name:'Vara de ceniza',kind:'magic',power:5},{name:'Grimorio quemado',kind:'magic',power:4}];
+let sample=null,busy=false,CH=[],tm=null,full='';
+const best=k=>G.inv.filter(i=>i.kind===k).sort((a,b)=>b.power-a.power)[0];
+function bars(){const b=(l,v,m,c)=>`<div class="b">${l}<u><s style="width:${Math.max(0,Math.min(100,v/m*100))}%;background:${c}"></s></u></div>`;
+ $('hud').innerHTML=b('VIDA',G.hp,G.max,'#c8483c')+b('HAMBRE',G.hunger,100,'#d9a93e')+b('MANÁ',G.mana,5,'#4a7ae0')+`<div class="b" style="color:#cfc6b0">Turno ${G.turn} · Oro ${G.gold} · Flechas ${G.arrows}</div>`+(G.enemy?`<div class="b" style="color:#e66">${G.enemy.name.replace(/[<>&]/g,'')} ${G.enemy.hp}</div>`:'')}
+function typeText(t,done){clearInterval(tm);full=t;const el=$('tx');el.textContent='';let i=0;
+ const fin=()=>{clearInterval(tm);el.textContent=t;done&&done();done=null};
+ el.onclick=fin;tm=setInterval(()=>{el.textContent=t.slice(0,++i);if(i>=t.length)fin()},16)}
+function showChoices(ch){CH=ch;const box=$('ch');box.innerHTML='';
+ ch.forEach((c,i)=>{const b=document.createElement('button');b.dataset.n=i+1;const k=document.createElement('i');k.textContent=KL[c.type];b.append(k,c.label);b.onclick=()=>act(c);box.append(b)})}
+function toggleInv(){const o=$('ov');if(!G||G.over)return;if(!o.hidden){o.hidden=true;return}
+ o.hidden=false;o.innerHTML='';const h=document.createElement('h2');h.textContent='INVENTARIO';o.append(h);
+ const K={melee:'cuerpo a cuerpo',ranged:'distancia',magic:'magia',food:'comida',heal:'curación'};
+ G.inv.forEach(i=>{const d=document.createElement('div');d.textContent=`• ${i.name} — ${K[i.kind]||i.kind} ${i.power}`;o.append(d)});
+ const s=document.createElement('div');s.style.cssText='margin-top:10px;color:#6f6678';s.textContent=`Flechas ${G.arrows} · Maná ${G.mana}/5 · Oro ${G.gold}`;o.append(s);
+ const row=document.createElement('div');row.style.cssText='margin-top:14px;display:flex;gap:24px';
+ const u=document.createElement('button');u.textContent='Comer / curarse';u.onclick=()=>{o.hidden=true;if(!busy)act({label:'Usar objeto',type:'use'})};
+ const c=document.createElement('button');c.textContent='Cerrar [I]';c.onclick=()=>o.hidden=true;row.append(u,c);o.append(row)}
+$('bi').onclick=toggleInv;
+document.addEventListener('keydown',e=>{if(e.key==='i'||e.key==='I')toggleInv();else if(+e.key>=1&&+e.key<=CH.length&&!busy&&$('ov').hidden&&!G.over)act(CH[e.key-1])});
+function start(){
+ const w=W0[rnd(0,W0.length-1)];
+ G={hp:20,max:20,hunger:0,mana:5,arrows:8,gold:0,turn:0,inv:[{name:'Daga',kind:'melee',power:2},{...w},{name:'Pan duro',kind:'food',power:30}],tries:{},enemy:null,over:false,hist:[]};
+ S={env:'forest',time:'night',props:['tree','fire'],foe:null,sig:3};bars();$('bi').hidden=false;$('tt').hidden=true;
+ turn('Comienza la aventura: un viajero hambriento despierta herido en un lugar hostil. Inventa un inicio original.');
+}
+async function turn(ev,show){
+ busy=true;CH=[];$('ch').innerHTML='';$('ev').textContent=show||'';$('tx').textContent='El narrador piensa…';
+ const st={vida:G.hp,hambre:G.hunger,mana:G.mana,flechas:G.arrows,oro:G.gold,turno:G.turn,equipo:G.inv.map(i=>i.name+'('+i.kind+')'),enemigo:G.enemy,historia_reciente:G.hist.slice(-4)};
+ try{apply(await ai(SYS,'ESTADO: '+JSON.stringify(st)+'\nEVENTO: '+ev))}
+ catch(e){$('tx').textContent='El narrador se perdió en la niebla ('+(e&&e.code||'error')+') '+String(e&&e.message||'').slice(0,160);const b=document.createElement('button');b.textContent='Reintentar';b.onclick=()=>turn(ev,show);$('ch').append(b)}
+ busy=false}
+function apply(j){
+ const sc=j.scene||{};S={env:sc.env,time:sc.time,props:Array.isArray(sc.props)?sc.props:[],foe:sc.foe&&SP[sc.foe]?sc.foe:null,sig:G.turn*13+5};
+ const en=j.enemy;
+ if(en&&S.foe){if(!G.enemy)G.enemy={name:String(en.name||'Criatura'),hp:Math.min(30,Math.max(6,+en.hp||10)),atk:Math.min(6,Math.max(2,+en.atk||3))}}else{G.enemy=null;S.foe=null}
+ const l=j.loot;
+ if(l&&l.name){const p=Math.min(8,Math.max(1,+l.power||3));
+  if(l.kind==='ammo')G.arrows+=p;else if(l.kind==='mana')G.mana=Math.min(5,G.mana+p);else G.inv.push({name:String(l.name),kind:['melee','ranged','magic','food','heal'].includes(l.kind)?l.kind:'food',power:p})}
+ G.hist.push(j.story||'');
+ let ch=(j.choices||[]).filter(c=>c&&c.label&&BASE[c.type]).slice(0,4);
+ if(!ch.length)ch=[{label:'Avanzar con cautela',type:'explore'},{label:'Quedarte quieto',type:'sneak'}];
+ if(G.hunger>=50&&G.inv.some(i=>i.kind==='food'))ch.push({label:'Comer algo',type:'use'});
+ else if(G.hp<G.max*.5&&G.inv.some(i=>i.kind==='heal'))ch.push({label:'Beber poción',type:'use'});
+ bars();typeText(j.story||'…',()=>showChoices(ch))}
+function die(why){
+ G.over=true;let bst=0;try{bst=+localStorage.getItem('cyh')||0;if(G.turn>bst){localStorage.setItem('cyh',G.turn);bst=G.turn}}catch(e){}
+ CH=[];$('ch').innerHTML='';$('ev').textContent='HAS MUERTO';S={...S,foe:null};
+ typeText(`Moriste ${why}. Sobreviviste ${G.turn} turnos (récord: ${bst}).`,()=>{const b=document.createElement('button');b.textContent='Nueva vida';b.onclick=start;$('ch').append(b)});bars()}
+function act(c){
+ if(busy||G.over)return;
+ G.turn++;let ev=`Elegiste: "${c.label}" (${KL[c.type]}). `,out='',dealt=0,taken=0,ok=false,crit=false;const t=c.type;
+ if(t==='use'){
+  let f=G.hunger>=30?G.inv.findIndex(i=>i.kind==='food'):-1;if(f<0)f=G.inv.findIndex(i=>i.kind==='heal');if(f<0)f=G.inv.findIndex(i=>i.kind==='food');const it=G.inv[f];
+  if(it){G.inv.splice(f,1);if(it.kind==='food')G.hunger=Math.max(0,G.hunger-it.power*2);else G.hp=Math.min(G.max,G.hp+it.power);out=`Usaste ${it.name}. `;ok=true}else out='No tienes nada que usar. '
+ }else{
+  const n=G.tries[t]||0;G.tries[t]=n+1;let ch=n===0?6:Math.min(80,BASE[t]+5*n);
+  const att=['melee','ranged','magic'].includes(t),w=att?best(t):null;
+  if(att){if(!w||(t==='ranged'&&G.arrows<1)||(t==='magic'&&G.mana<1)){ch=5;out=`Sin arma o munición adecuada para ${KL[t]}. `}else{if(t==='ranged')G.arrows--;if(t==='magic')G.mana--}}
+  const q=Math.random()*100;ok=q<ch;crit=q<ch/8;
+  if(ok&&att&&w&&G.enemy){dealt=Math.max(1,Math.round(w.power*(0.6+Math.random()*.8)*(crit?2:1)));G.enemy.hp-=dealt}
+  if(ok&&t==='sneak'&&G.enemy&&best('melee')){dealt=Math.round(best('melee').power*2);G.enemy.hp-=dealt}
+  if(ok&&t==='flee'&&G.enemy){G.enemy=null;out+='Escapaste del enemigo. '}
+  if(!ok&&!G.enemy&&Math.random()<.5)taken=rnd(1,3);
+ }
+ if(G.enemy&&G.enemy.hp<=0){out+=`${G.enemy.name} cae muerto. `;G.enemy=null;S.foe=null}
+ if(G.enemy&&Math.random()<.65)taken=rnd(1,G.enemy.atk);
+ if(dealt)fx.ff=4;
+ if(taken){fx.sh=6;const f=$('fl');f.style.transition='none';f.style.opacity=.45;setTimeout(()=>{f.style.transition='opacity .4s';f.style.opacity=0},40)}
+ G.hp-=taken;G.hunger+=8;if(G.turn%2===0)G.mana=Math.min(5,G.mana+1);
+ if(G.hunger>=100){G.hunger=100;G.hp-=2;out+='El hambre te devora por dentro. '}
+ out+=`${ok?(crit?'¡CRÍTICO!':'Éxito'):'Fallo'}. `+(dealt?`Daño causado ${dealt}. `:'')+(taken?`Daño recibido ${taken}. `:'');
+ ev+=`RESULTADO: ${out}Vida actual ${G.hp}/${G.max}.`+(G.enemy?` Enemigo vivo: ${G.enemy.name} con ${G.enemy.hp} de vida.`:' No hay enemigo vivo.');
+ bars();
+ if(G.hp<=0){die(G.hunger>=100?'de hambre y heridas':'a manos de tu destino');return}
+ turn(ev,out.trim())}
+G={hp:20,max:20,hunger:0,mana:5,arrows:8,gold:0,turn:0,inv:[],hist:[],over:true};bars();
+const PV={groq:{u:'https://api.groq.com/openai/v1/chat/completions',m:'openai/gpt-oss-120b',n:'Groq'},gemini:{u:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',m:'gemini-flash-latest',n:'Gemini'},openai:{u:'https://api.openai.com/v1/chat/completions',m:'gpt-4o-mini',n:'OpenAI'}};
+let CUR=null;
+const ls=(k,v)=>{try{return v===undefined?localStorage.getItem(k):v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
+async function ai(sys,user){
+ const p=PV[CUR],key=ls('k_'+CUR),model=ls('m_'+CUR)||p.m;
+ const call=j=>fetch(p.u,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model,...(j?{response_format:{type:'json_object'}}:{}),messages:[{role:'system',content:sys},{role:'user',content:user}]})});
+ let r=await call(true);if(r.status===400)r=await call(false);
+ if(!r.ok){if(r.status===401||r.status===403)ls('k_'+CUR,null);const e=new Error(await r.text());e.code=r.status;throw e}
+ const t=(await r.json()).choices[0].message.content,a=t.indexOf('{'),b=t.lastIndexOf('}');return JSON.parse(t.slice(a,b+1))}
+document.querySelectorAll('#pv button').forEach(b=>b.onclick=()=>{const k=b.dataset.p,p=PV[k];
+ if(!ls('k_'+k)){const key=(prompt('Pega tu API key de '+p.n)||'').trim();if(!key)return;ls('k_'+k,key);ls('m_'+k,(prompt('Modelo (Enter para usar el sugerido):',p.m)||p.m).trim())}
+ CUR=k;start()});
+$('rst').onclick=()=>{Object.keys(PV).forEach(k=>{ls('k_'+k,null);ls('m_'+k,null)});$('rst').textContent='Claves borradas'};
+</script></body></html>
